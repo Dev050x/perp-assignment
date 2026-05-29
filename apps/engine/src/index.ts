@@ -1,0 +1,69 @@
+import type { EngineRequest } from "types/publisher";
+import { RedisManager } from "./store/redis-manager";
+import { CancelOrder, CreateOrder,InitializeOrderBook} from "./controllers/orderbook";
+import { debugState } from "./utils/debug";
+import { GetPosition } from "./controllers/getPosition";
+import { getOpenOrders, getOrders } from "./controllers/getOrders";
+import { getFill } from "./controllers/getFills";
+import { createUser } from "./controllers/user";
+import { getOrderBook } from "./controllers/getOrderbook";
+import { OrderBookManager } from "./store/orderbook-manager";
+import { UserManager } from "./store/user-manager";
+import { getUserBalance } from "./controllers/getUserBalance";
+
+OrderBookManager.getInstance();
+UserManager.getInstance();
+
+function handleEngineRequest(data: EngineRequest) {
+    if (data.msg === "OnRamp") {
+        // return OnRamp(data);
+    }else if(data.msg === "CreateOrder"){
+        return CreateOrder(data.data);
+    }else if(data.msg === "InitializeOrderBook") {
+        return InitializeOrderBook(data);
+    }else if(data.msg === "CancelOrder") {
+        return CancelOrder(data.data);
+    }else if(data.msg === "GetPosition") {
+        return GetPosition(data.data);
+    }else if(data.msg === "GetOrders") {
+        return getOrders(data.data)
+    }else if(data.msg === "GetOpenOrders"){
+        return getOpenOrders(data.data)
+    }else if(data.msg === "GetFills") {
+        return getFill(data.data);
+    }else if(data.msg === "CreateUser") {
+        return createUser(data.data);
+    }else if(data.msg === "GetOrderBook") {
+        return getOrderBook(data.data);
+    }else if(data.msg === "GetUserBalance") {
+        return getUserBalance(data.data);
+    }
+}
+
+while (1) {
+
+    const redisManager = RedisManager.getInstance();
+    const item = await redisManager.readDataFromSream();
+    const raw_data= item?.[0]?.messages?.[0]?.message["message"];
+    if(!raw_data) continue;
+    const received_data: EngineRequest = JSON.parse(raw_data);
+    // console.log("received data", received_data);
+    try {
+        const response_data = handleEngineRequest(received_data)!;
+        console.log("data:", response_data);
+        await RedisManager.getInstance().publishData({
+            correlationId: received_data.correlationID,
+            ok: true,
+            data: response_data,
+        });
+        debugState();
+
+    } catch (error) {
+        await RedisManager.getInstance().publishData({
+            correlationId: received_data.correlationID,
+            ok: false,
+            error: error instanceof Error ? error.message : "engine_error"
+        });
+    }
+
+}
